@@ -1,0 +1,1083 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Personal Manager — Single File</title>
+
+  <!-- README HEADER (ditampilkan saat buka file) -->
+  <!--
+    Personal Manager (single-file)
+    - Cara pakai: buka index.html di browser. Register -> Login -> coba fitur.
+    - Deploy GitHub Pages: push index.html ke repo -> Settings -> Pages -> pilih branch/main -> Save.
+    - Dependensi CDN (dipanggil di bawah):
+        * Chart.js (grafik): https://cdn.jsdelivr.net/npm/chart.js
+        * SheetJS (xlsx): https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js
+        * docx (untuk .docx): https://cdn.jsdelivr.net/npm/docx@7.2.0/build/index.umd.min.js (jika tersedia)
+        * Feather icons: https://cdn.jsdelivr.net/npm/feather-icons/dist/feather.min.js
+    - Catatan keamanan: data disimpan di localStorage (client-only). Password disimpan sebagai SHA-256 hash.
+    - Jika library tidak tersedia, fallback export ke CSV/.txt disediakan.
+  -->
+
+  <!-- CDN: Chart.js, SheetJS, docx (optional), Feather Icons -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+  <!-- docx may not exist in all CDNs; we'll attempt to use it if present -->
+  <script src="https://cdn.jsdelivr.net/npm/docx@7.2.1/build/index.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/feather-icons/dist/feather.min.js"></script>
+
+  <!-- Simple CSS (mobile-first) -->
+  <style>
+    :root{
+      --bg:#fafafa; --card:#ffffff; --muted:#6b7280; --accent:#0ea5a4; --danger:#ef4444;
+      --radius:12px; --gap:12px; font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    html,body{height:100%; margin:0; background:var(--bg); color:#0f172a;}
+    .app{max-width:900px;margin:0 auto;padding:14px;}
+    header{display:flex;align-items:center;gap:12px;margin-bottom:10px;}
+    h1{font-size:1.1rem;margin:0;}
+    .card{background:var(--card);box-shadow:0 6px 18px rgba(2,6,23,0.06);border-radius:var(--radius);padding:12px;margin-bottom:12px;}
+    .row{display:flex;gap:10px;align-items:center}
+    .col{flex:1}
+    .small{font-size:0.85rem;color:var(--muted)}
+    button{background:var(--accent);color:#fff;border:0;padding:8px 10px;border-radius:8px;font-weight:600}
+    button.ghost{background:transparent;color:var(--accent);border:1px solid rgba(14,165,164,0.12)}
+    input,select,textarea{width:100%;padding:8px;border-radius:8px;border:1px solid #e6e9ef;background:#fff}
+    nav.bottom-nav{position:fixed;left:0;right:0;bottom:10px;margin:auto;max-width:900px;padding:8px;display:flex;gap:8px;justify-content:space-around;z-index:60}
+    nav button{flex:1;border-radius:10px;padding:10px 6px;font-size:0.85rem;background:#fff;color:#0f172a;border:1px solid #eee;box-shadow:0 6px 14px rgba(2,6,23,0.04)}
+    .hidden{display:none}
+    .center{display:flex;align-items:center;justify-content:center}
+    .muted{color:var(--muted)}
+    .tx-table{width:100%;border-collapse:collapse}
+    .tx-table th, .tx-table td{padding:8px;border-bottom:1px solid #f1f5f9;font-size:0.9rem;text-align:left}
+    .badge{display:inline-block;padding:6px 8px;border-radius:999px;background:#eef7f7;color:var(--accent);font-weight:600;font-size:0.8rem}
+    .danger{background:#fff5f5;color:var(--danger)}
+    .flex-wrap{display:flex;flex-wrap:wrap;gap:8px}
+    .mini-calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+    .day{padding:8px;border-radius:8px;text-align:center;background:#fff}
+    .day.today{outline:2px solid rgba(14,165,164,0.14)}
+    .task-done{text-decoration:line-through;color:var(--muted)}
+    .profile-pic{width:56px;height:56px;border-radius:999px;object-fit:cover;background:#f3f4f6}
+    footer.readme{font-size:0.78rem;color:var(--muted);margin-top:20px}
+    @media(min-width:720px){ nav.bottom-nav{position:static;display:flex;margin-top:12px} .app{padding:22px} }
+  </style>
+</head>
+<body>
+  <div class="app">
+
+    <header>
+      <svg width="36" height="36" viewBox="0 0 24 24" fill="none"><path d="M12 2l3 6 6 .5-4.5 3.9L19 20l-7-4-7 4 .5-7.6L1 8.5 7 8 10 2z" fill="#0ea5a4"/></svg>
+      <div>
+        <h1>Personal Manager — All-in-one (single-file)</h1>
+        <div class="small">Mobile-first · Local-only · Siap di GitHub Pages</div>
+      </div>
+      <div style="margin-left:auto;" id="auth-area"></div>
+    </header>
+
+    <!-- AUTH (register / login) -->
+    <div id="auth-screen" class="card">
+      <div id="auth-forms">
+        <div id="login-form">
+          <h3>Masuk</h3>
+          <div class="small muted">Masuk dengan akun Anda</div>
+          <div style="margin-top:8px">
+            <input id="login-username" placeholder="Username" />
+            <input id="login-password" type="password" placeholder="Password" style="margin-top:8px" />
+            <div style="margin-top:8px;display:flex;gap:8px">
+              <button id="btn-login">Login</button>
+              <button class="ghost" id="btn-open-register">Buat akun</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="register-form" class="hidden">
+          <h3>Daftar</h3>
+          <div class="small muted">Buat akun baru (data disimpan di localStorage)</div>
+          <div style="margin-top:8px">
+            <input id="reg-username" placeholder="Username (unik)" />
+            <input id="reg-name" placeholder="Nama lengkap" style="margin-top:8px" />
+            <input id="reg-password" type="password" placeholder="Password" style="margin-top:8px" />
+            <input id="reg-password2" type="password" placeholder="Konfirmasi password" style="margin-top:8px" />
+            <div style="margin-top:8px;display:flex;gap:8px">
+              <button id="btn-register">Daftar</button>
+              <button class="ghost" id="btn-cancel-register">Batal</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MAIN APP (hidden until login) -->
+    <div id="main-app" class="hidden">
+
+      <!-- DASHBOARD -->
+      <section id="dashboard" class="card">
+        <div class="row">
+          <div style="display:flex;gap:12px;align-items:center">
+            <img id="dash-avatar" class="profile-pic" src="" alt="avatar" />
+            <div>
+              <div id="dash-name" style="font-weight:700">Nama Pengguna</div>
+              <div id="dash-email" class="small muted">Email / HP</div>
+            </div>
+          </div>
+          <div style="margin-left:auto" class="center">
+            <button id="btn-logout" class="ghost">Logout</button>
+          </div>
+        </div>
+
+        <div style="margin-top:12px" class="flex-wrap">
+          <div class="card" style="min-width:150px;flex:1">
+            <div class="small muted">Saldo</div>
+            <div style="font-size:1.2rem;font-weight:700" id="dash-saldo">Rp 0</div>
+          </div>
+          <div class="card" style="min-width:150px;flex:1">
+            <div class="small muted">Tugas</div>
+            <div style="font-size:1.1rem;font-weight:700" id="dash-tasks">0 belum / 0 selesai</div>
+          </div>
+          <div class="card" style="min-width:150px;flex:1">
+            <div class="small muted">Agenda Hari Ini</div>
+            <div id="dash-agenda" style="font-weight:700">Tidak ada</div>
+          </div>
+        </div>
+
+        <div style="margin-top:12px;display:flex;gap:8px;">
+          <button id="quick-add-tx">Tambah Transaksi</button>
+          <button id="quick-add-task" class="ghost">Tambah Tugas</button>
+          <button id="quick-add-agenda" class="ghost">Tambah Agenda</button>
+          <button id="quick-export" class="ghost">Ekspor Data</button>
+        </div>
+
+      </section>
+
+      <!-- FINANCE SECTION -->
+      <section id="finance" class="card hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <h3 style="margin:0">Keuangan</h3>
+            <div class="small muted">Tambah & lihat transaksi</div>
+          </div>
+          <div>
+            <div class="small muted">Saldo: <span id="finance-saldo">Rp 0</span></div>
+          </div>
+        </div>
+
+        <div style="margin-top:10px" class="row">
+          <div class="col">
+            <select id="tx-type">
+              <option value="income">Pemasukan</option>
+              <option value="expense">Pengeluaran</option>
+            </select>
+          </div>
+          <div class="col">
+            <input id="tx-date" type="date" />
+          </div>
+        </div>
+
+        <div style="margin-top:8px" class="row">
+          <div class="col">
+            <input id="tx-amount" placeholder="Jumlah (angka)" inputmode="numeric" />
+          </div>
+          <div class="col">
+            <select id="tx-category">
+              <option>Gaji</option><option>Makan</option><option>Transport</option><option>Belanja</option><option>Lainnya</option>
+            </select>
+          </div>
+        </div>
+
+        <div style="margin-top:8px">
+          <input id="tx-desc" placeholder="Deskripsi (opsional)" />
+          <div style="margin-top:8px;display:flex;gap:8px">
+            <button id="tx-add">Tambah</button>
+            <button class="ghost" id="tx-clear">Bersihkan</button>
+            <input id="tx-filter-date" type="date" style="margin-left:auto" />
+          </div>
+        </div>
+
+        <div style="margin-top:12px" id="chart-wrap" class="card">
+          <canvas id="chart-categories" height="120"></canvas>
+        </div>
+
+        <div style="margin-top:10px" class="card">
+          <table class="tx-table" id="tx-table">
+            <thead><tr><th>Tanggal</th><th>Jenis</th><th>Kategori</th><th>Jumlah</th><th>Deskripsi</th><th>Aksi</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Notes & Tasks -->
+      <section id="notes" class="card hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h3 style="margin:0">Catatan & Tugas</h3>
+          <div class="small muted">Catatan singkat & manajemen tugas</div>
+        </div>
+
+        <div style="margin-top:10px" class="row">
+          <div class="col"><input id="note-title" placeholder="Judul catatan" /></div>
+          <div class="col"><input id="note-body" placeholder="Isi singkat catatan" /></div>
+          <div><button id="note-add">Simpan</button></div>
+        </div>
+
+        <div style="margin-top:12px" class="row">
+          <div class="col">
+            <h4>Tugas</h4>
+            <div style="display:flex;gap:8px">
+              <input id="task-title" placeholder="Judul tugas" />
+              <input id="task-due" type="date" />
+              <button id="task-add">Tambah</button>
+            </div>
+            <div id="task-list" style="margin-top:8px"></div>
+          </div>
+
+          <div class="col">
+            <h4>Catatan Terakhir</h4>
+            <div id="notes-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Agenda -->
+      <section id="agenda" class="card hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h3 style="margin:0">Agenda & Jadwal</h3>
+          <div class="small muted">Klik tanggal untuk lihat agenda</div>
+        </div>
+
+        <div style="margin-top:8px;display:flex;gap:8px;align-items:center">
+          <input id="agenda-date" type="date" />
+          <input id="agenda-time" type="time" />
+          <input id="agenda-title" placeholder="Judul acara" />
+          <input id="agenda-loc" placeholder="Lokasi (opsional)" />
+          <button id="agenda-add">Tambah</button>
+        </div>
+
+        <div style="margin-top:12px">
+          <div id="mini-cal" class="mini-calendar"></div>
+        </div>
+
+        <div style="margin-top:10px" class="card">
+          <h4>Agenda tanggal <span id="agenda-selected-date">—</span></h4>
+          <div id="agenda-list"></div>
+        </div>
+      </section>
+
+      <!-- Profile -->
+      <section id="profile" class="card hidden">
+        <h3>Profil & Data Pribadi</h3>
+        <div class="small muted">Simpan informasi dasar</div>
+
+        <div style="margin-top:8px" class="row">
+          <div style="width:80px">
+            <img id="profile-img" class="profile-pic" src="" alt="avatar" />
+          </div>
+          <div class="col">
+            <input id="profile-name" placeholder="Nama lengkap" />
+            <input id="profile-address" placeholder="Alamat" style="margin-top:8px" />
+            <div style="display:flex;gap:8px;margin-top:8px">
+              <input id="profile-phone" placeholder="No HP" />
+              <input id="profile-email" placeholder="Email" />
+            </div>
+            <div style="display:flex;gap:8px;margin-top:8px">
+              <select id="profile-currency"><option>IDR</option><option>USD</option><option>EUR</option></select>
+              <input id="profile-photo" type="file" accept="image/*" />
+              <button id="profile-save">Simpan</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Export / Import -->
+      <section id="export" class="card hidden">
+        <h3>Ekspor & Import</h3>
+        <div class="small muted">Backup, export Excel/Word, atau restore</div>
+
+        <div style="margin-top:8px;display:flex;gap:8px">
+          <button id="export-xlsx">Ekspor .xlsx (SheetJS)</button>
+          <button id="export-docx">Ekspor .docx (docx.js)</button>
+          <button id="export-json">Ekspor JSON (backup)</button>
+          <input id="import-file" type="file" accept=".xlsx,.json" />
+        </div>
+        <div style="margin-top:8px" class="small muted">Jika library tidak tersedia, file akan diunduh sebagai CSV / TXT.</div>
+      </section>
+
+      <footer class="readme card">
+        <div><strong>Catatan:</strong> Semua data disimpan secara lokal pada browser dan dipisah per user (pm_user_{username}). Jangan gunakan untuk data sensitif.</div>
+      </footer>
+    </div>
+
+    <!-- Bottom navigation -->
+    <nav class="bottom-nav" id="nav" style="display:none">
+      <button data-target="dashboard"><i data-feather="home"></i><div>Dashboard</div></button>
+      <button data-target="finance"><i data-feather="dollar-sign"></i><div>Finance</div></button>
+      <button data-target="notes"><i data-feather="clipboard"></i><div>Notes</div></button>
+      <button data-target="agenda"><i data-feather="calendar"></i><div>Agenda</div></button>
+      <button data-target="profile"><i data-feather="user"></i><div>Profile</div></button>
+      <button data-target="export"><i data-feather="download"></i><div>Export</div></button>
+    </nav>
+
+  </div>
+
+  <!-- Main JavaScript (modular pattern inside IIFE) -->
+  <script>
+  (function(){
+    /* ---------------------------
+       Utilities & Storage module
+       --------------------------- */
+    const Utils = {
+      uid(){ return 'u' + Math.random().toString(36).slice(2,9) },
+      nowIso(){ return new Date().toISOString() },
+      fmtCurrency(v, cur='IDR'){
+        if(!v && v !== 0) return 'Rp 0';
+        let num = Number(v) || 0;
+        if(cur === 'USD') return '$' + num.toLocaleString();
+        // default IDR formatting simple:
+        return 'Rp ' + num.toLocaleString('id-ID');
+      },
+      sha256Hex: async (msg) => {
+        const enc = new TextEncoder();
+        const data = enc.encode(msg);
+        const hash = await crypto.subtle.digest('SHA-256', data);
+        const hex = Array.from(new Uint8Array(hash)).map(b=>b.toString(16).padStart(2,'0')).join('');
+        return hex;
+      },
+      download(filename, blob){
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = filename;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),10000);
+      },
+      readFileAsArrayBuffer(file){ return new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=e=>res(e.target.result); fr.onerror=rej; fr.readAsArrayBuffer(file); })},
+      readFileAsText(file){ return new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=e=>res(e.target.result); fr.onerror=rej; fr.readAsText(file); })},
+      readFileAsDataURL(file){ return new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=e=>res(e.target.result); fr.onerror=rej; fr.readAsDataURL(file); })},
+    };
+
+    const Keys = {
+      userKey: (username)=>`pm_user_${username}`,
+      sessionKey: 'pm_current_user'
+    };
+
+    /* ---------------------------
+       App State
+       --------------------------- */
+    let STATE = {
+      currentUser: null,
+      data: null // loaded per user
+    };
+
+    /* ---------------------------
+       Storage functions (per-user)
+       --------------------------- */
+    const Storage = {
+      createUserObj(username, name, passHash){
+        const id = Utils.uid();
+        return {
+          id, username, name,
+          passHash,
+          createdAt: Utils.nowIso(),
+          profile: {name: name||'', address:'', phone:'', email:'', currency:'IDR', photo:''},
+          transactions: [], // {id, type,income|expense, date, amount, category, desc}
+          tasks: [], // {id,title,due,done,createdAt}
+          notes: [], // {id,title,body,createdAt}
+          agendas: [] // {id,date,time,title,desc,loc,createdAt}
+        };
+      },
+      saveUser(userObj){
+        localStorage.setItem(Keys.userKey(userObj.username), JSON.stringify(userObj));
+      },
+      loadUser(username){
+        const raw = localStorage.getItem(Keys.userKey(username));
+        return raw ? JSON.parse(raw) : null;
+      },
+      setCurrent(username){
+        localStorage.setItem(Keys.sessionKey, username);
+      },
+      getCurrent(){
+        return localStorage.getItem(Keys.sessionKey);
+      },
+      clearCurrent(){ localStorage.removeItem(Keys.sessionKey); }
+    };
+
+    /* ---------------------------
+       AUTH Module
+       --------------------------- */
+    const Auth = {
+      async register({username, name, password}){
+        if(!username || !password) throw new Error('username & password required');
+        if(Storage.loadUser(username)) throw new Error('username sudah ada');
+        const hash = await Utils.sha256Hex(password);
+        const user = Storage.createUserObj(username, name, hash);
+        Storage.saveUser(user);
+        Storage.setCurrent(username);
+        return user;
+      },
+      async login({username, password}){
+        const user = Storage.loadUser(username);
+        if(!user) throw new Error('User tidak ditemukan');
+        const hash = await Utils.sha256Hex(password);
+        if(hash !== user.passHash) throw new Error('Password salah');
+        Storage.setCurrent(username);
+        return user;
+      },
+      logout(){
+        Storage.clearCurrent();
+        STATE.currentUser = null;
+        STATE.data = null;
+      },
+      getCurrentUser(){
+        const u = Storage.getCurrent();
+        if(!u) return null;
+        return Storage.loadUser(u);
+      }
+    };
+
+    /* ---------------------------
+       UI Helpers
+       --------------------------- */
+    const UI = {
+      el: (id)=>document.getElementById(id),
+      showSection(name){
+        // show only that section
+        ['dashboard','finance','notes','agenda','profile','export'].forEach(s=>{
+          const el = UI.el(s);
+          if(el) el.classList.toggle('hidden', s !== name);
+        });
+      },
+      renderNav(show){
+        const nav = UI.el('nav');
+        nav.style.display = show ? 'flex' : 'none';
+        feather.replace();
+      },
+      toast(msg, timeout=2200){
+        const t = document.createElement('div');
+        t.textContent = msg;
+        t.style.position='fixed';t.style.left='50%';t.style.transform='translateX(-50%)';
+        t.style.bottom='90px';t.style.background='#111';t.style.color='#fff';t.style.padding='8px 12px';t.style.borderRadius='8px';t.style.zIndex=9999;
+        document.body.appendChild(t); setTimeout(()=>{t.remove()}, timeout);
+      }
+    };
+
+    /* ---------------------------
+       Business Modules (finance, tasks, notes, agenda, profile)
+       --------------------------- */
+    const App = {
+      init(){
+        // wire auth UI
+        this.cache();
+        this.bindAuthUI();
+        this.bindNav();
+        this.bindQuickActions();
+        this.tryAutoLogin();
+        this.initChart();
+        this.renderMiniCalendar();
+      },
+
+      cache(){
+        // auth
+        this.loginUsername = UI.el('login-username');
+        this.loginPassword = UI.el('login-password');
+        this.btnLogin = UI.el('btn-login');
+        this.regForm = UI.el('register-form');
+        this.loginForm = UI.el('login-form');
+        // nav
+        this.nav = UI.el('nav');
+        // dashboard
+        this.dashName = UI.el('dash-name'); this.dashEmail = UI.el('dash-email'); this.dashAvatar = UI.el('dash-avatar');
+        this.dashSaldo = UI.el('dash-saldo'); this.dashTasks = UI.el('dash-tasks'); this.dashAgenda = UI.el('dash-agenda');
+        this.btnLogout = UI.el('btn-logout');
+        // finance
+        this.txType = UI.el('tx-type'); this.txDate = UI.el('tx-date'); this.txAmount = UI.el('tx-amount'); this.txCategory = UI.el('tx-category'); this.txDesc = UI.el('tx-desc');
+        this.txAdd = UI.el('tx-add'); this.txTableBody = UI.el('tx-table').querySelector('tbody'); this.financeSaldo = UI.el('finance-saldo');
+        this.txFilterDate = UI.el('tx-filter-date');
+        // notes/tasks
+        this.noteTitle = UI.el('note-title'); this.noteBody = UI.el('note-body'); this.noteAdd = UI.el('note-add'); this.notesList = UI.el('notes-list');
+        this.taskTitle = UI.el('task-title'); this.taskDue = UI.el('task-due'); this.taskAdd = UI.el('task-add'); this.taskList = UI.el('task-list');
+        // agenda
+        this.agendaDate = UI.el('agenda-date'); this.agendaTime = UI.el('agenda-time'); this.agendaTitle = UI.el('agenda-title'); this.agendaLoc = UI.el('agenda-loc'); this.agendaAdd = UI.el('agenda-add');
+        this.miniCal = UI.el('mini-cal'); this.agendaList = UI.el('agenda-list'); this.agendaSelectedDate = UI.el('agenda-selected-date');
+        // profile
+        this.profileImg = UI.el('profile-img'); this.profileName = UI.el('profile-name'); this.profileAddress = UI.el('profile-address'); this.profilePhone = UI.el('profile-phone'); this.profileEmail = UI.el('profile-email'); this.profileCurrency = UI.el('profile-currency'); this.profilePhoto = UI.el('profile-photo'); this.profileSave = UI.el('profile-save');
+        // export
+        this.exportXlsx = UI.el('export-xlsx'); this.exportDocx = UI.el('export-docx'); this.exportJson = UI.el('export-json'); this.importFile = UI.el('import-file');
+        // general UI buttons
+        this.openRegisterBtn = UI.el('btn-open-register'); this.cancelRegisterBtn = UI.el('btn-cancel-register'); this.registerBtn = UI.el('btn-register');
+        this.quickAddTx = UI.el('quick-add-tx'); this.quickAddTask = UI.el('quick-add-task'); this.quickAddAgenda = UI.el('quick-add-agenda'); this.quickExport = UI.el('quick-export');
+        this.txClear = UI.el('tx-clear');
+
+        // other
+        this.chart = null;
+        this.chartCanvas = UI.el('chart-categories').getContext('2d');
+      },
+
+      bindAuthUI(){
+        // show register form toggles
+        this.openRegisterBtn.addEventListener('click', ()=>{ this.loginForm.classList.add('hidden'); this.regForm.classList.remove('hidden'); });
+        this.cancelRegisterBtn.addEventListener('click', ()=>{ this.loginForm.classList.remove('hidden'); this.regForm.classList.add('hidden'); });
+        this.registerBtn.addEventListener('click', async ()=>{
+          try{
+            const u = document.getElementById('reg-username').value.trim();
+            const name = document.getElementById('reg-name').value.trim();
+            const p1 = document.getElementById('reg-password').value;
+            const p2 = document.getElementById('reg-password2').value;
+            if(!u || !p1) return UI.toast('Username & password wajib');
+            if(p1 !== p2) return UI.toast('Password tidak cocok');
+            const user = await Auth.register({username:u, name, password:p1});
+            UI.toast('Akun dibuat. Anda otomatis login.');
+            this.postLogin(user);
+          }catch(err){ UI.toast(err.message) }
+        });
+
+        // login
+        this.btnLogin.addEventListener('click', async ()=>{
+          try{
+            const u = this.loginUsername.value.trim();
+            const p = this.loginPassword.value;
+            const user = await Auth.login({username:u, password:p});
+            UI.toast('Login berhasil');
+            this.postLogin(user);
+          }catch(err){ UI.toast(err.message) }
+        });
+
+        // attempt logout
+        this.btnLogout.addEventListener('click', ()=>{
+          Auth.logout();
+          this.showAuth();
+        });
+
+        // import file handler
+        this.importFile.addEventListener('change', async (e)=>{
+          const f = e.target.files[0];
+          if(!f) return;
+          if(f.name.endsWith('.json')){
+            const txt = await Utils.readFileAsText(f);
+            try{
+              const parsed = JSON.parse(txt);
+              // replace current user's data completely (but keep username/passHash)
+              const current = STATE.data;
+              const toSave = Object.assign({}, current, parsed);
+              toSave.username = current.username;
+              toSave.passHash = current.passHash;
+              Storage.saveUser(toSave);
+              STATE.data = toSave;
+              UI.toast('Restore JSON sukses');
+              this.renderAll();
+            }catch(err){ UI.toast('JSON invalid') }
+          } else if(f.name.endsWith('.xlsx')){
+            // try to parse transactions sheet at minimum
+            if(!window.XLSX){ UI.toast('SheetJS (XLSX) tidak tersedia, tidak bisa impor'); return; }
+            const ab = await Utils.readFileAsArrayBuffer(f);
+            const wb = XLSX.read(ab, {type:'array'});
+            const sheetNames = wb.SheetNames;
+            const txSheet = wb.Sheets['transactions'] || wb.Sheets[sheetNames[0]];
+            if(txSheet){
+              const data = XLSX.utils.sheet_to_json(txSheet);
+              // map to transactions
+              const txs = data.map(r=>{
+                return {
+                  id: Utils.uid(),
+                  type: r.type || (r.amount<0 ? 'expense' : 'income'),
+                  date: r.date || new Date().toISOString(),
+                  amount: Number(r.amount || 0),
+                  category: r.category || 'Lainnya',
+                  desc: r.desc || ''
+                }
+              });
+              STATE.data.transactions = STATE.data.transactions.concat(txs);
+              Storage.saveUser(STATE.data);
+              UI.toast('Import transaksi sukses');
+              this.renderAll();
+            } else UI.toast('Tidak menemukan sheet transaksi di file');
+          } else UI.toast('Format file tidak didukung');
+          e.target.value = '';
+        });
+
+      },
+
+      tryAutoLogin(){
+        const curr = Auth.getCurrentUser();
+        if(curr){
+          // set to state and show app
+          this.postLogin(curr);
+        } else {
+          this.showAuth();
+          // create demo user if no users exist
+          const anyUsers = Object.keys(localStorage).some(k=>k.startsWith('pm_user_'));
+          if(!anyUsers){
+            // create demo user with username demo / password demo (hashed)
+            (async ()=>{
+              const ph = await Utils.sha256Hex('demo');
+              const demo = Storage.createUserObj('demo', 'Demo User', ph);
+              // add sample data
+              demo.profile.email = 'demo@example.com';
+              demo.transactions = [
+                {id:Utils.uid(), type:'income', date:new Date().toISOString().slice(0,10), amount:5000000, category:'Gaji', desc:'Gaji bulan ini'},
+                {id:Utils.uid(), type:'expense', date:new Date().toISOString().slice(0,10), amount:50000, category:'Makan', desc:'Makan siang'}
+              ];
+              demo.tasks = [{id:Utils.uid(), title:'Belajar JS', due:'', done:false, createdAt:Utils.nowIso()}];
+              demo.notes = [{id:Utils.uid(), title:'Ide', body:'Buat landing page', createdAt:Utils.nowIso()}];
+              demo.agendas = [{id:Utils.uid(), date:new Date().toISOString().slice(0,10), time:'15:00', title:'Janji ketemu', desc:'', loc:'Kafe'}];
+              Storage.saveUser(demo);
+            })();
+          }
+        }
+      },
+
+      postLogin(user){
+        STATE.currentUser = user.username;
+        STATE.data = Storage.loadUser(user.username);
+        // UI change
+        document.getElementById('auth-screen').classList.add('hidden');
+        document.getElementById('main-app').classList.remove('hidden');
+        UI.renderNav(true);
+        this.fillAuthArea();
+        this.renderAll();
+      },
+
+      showAuth(){
+        document.getElementById('auth-screen').classList.remove('hidden');
+        document.getElementById('main-app').classList.add('hidden');
+        UI.renderNav(false);
+        // auth area reset
+        UI.el('auth-area').innerHTML = '';
+      },
+
+      fillAuthArea(){
+        const holder = UI.el('auth-area');
+        holder.innerHTML = `<div style="display:flex;gap:8px;align-items:center">
+          <div style="text-align:right;margin-right:8px">
+            <div style="font-weight:700">${STATE.data.profile.name || STATE.data.username}</div>
+            <div class="small muted">${STATE.data.profile.email || STATE.data.profile.phone || ''}</div>
+          </div>
+          <img src="${STATE.data.profile.photo || ''}" alt="avatar" class="profile-pic" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2256%22 height=%2256%22><rect width=%2256%22 height=%2256%22 fill=%22%23f3f4f6%22/></svg>'"/>
+        </div>`;
+      },
+
+      bindNav(){
+        // bottom nav buttons
+        document.querySelectorAll('[data-target]').forEach(btn=>{
+          btn.addEventListener('click', ()=>{
+            const t = btn.dataset.target;
+            UI.showSection(t);
+          });
+        });
+
+        // quick action buttons
+        this.quickAddTx.addEventListener('click', ()=>{ UI.showSection('finance'); UI.el('tx-amount').focus(); });
+        this.quickAddTask.addEventListener('click', ()=>{ UI.showSection('notes'); UI.el('task-title').focus(); });
+        this.quickAddAgenda.addEventListener('click', ()=>{ UI.showSection('agenda'); UI.el('agenda-title').focus(); });
+        this.quickExport.addEventListener('click', ()=>{ UI.showSection('export'); });
+      },
+
+      renderAll(){
+        this.renderDashboard();
+        this.renderFinance();
+        this.renderNotes();
+        this.renderTasks();
+        this.renderProfile();
+        this.renderMiniCalendar();
+      },
+
+      /* ---------------------------
+         Dashboard rendering
+         --------------------------- */
+      renderDashboard(){
+        const d = STATE.data;
+        if(!d) return;
+        this.dashName.textContent = d.profile.name || d.username;
+        this.dashEmail.textContent = d.profile.email || d.profile.phone || '';
+        this.dashAvatar.src = d.profile.photo || '';
+        // saldo
+        const bal = d.transactions.reduce((s,t)=> s + (t.type==='income'? Number(t.amount): -Number(t.amount)), 0);
+        this.dashSaldo.textContent = Utils.fmtCurrency(bal, d.profile.currency);
+        // tasks
+        const total = d.tasks.length;
+        const done = d.tasks.filter(t=>t.done).length;
+        this.dashTasks.textContent = `${total - done} belum / ${done} selesai`;
+        // agenda today
+        const today = new Date().toISOString().slice(0,10);
+        const todayAgenda = d.agendas.filter(a=>a.date === today);
+        this.dashAgenda.textContent = todayAgenda.length ? todayAgenda[0].title : 'Tidak ada';
+        // show dashboard
+        UI.showSection('dashboard');
+      },
+
+      /* ---------------------------
+         Finance
+         --------------------------- */
+      initChart(){
+        // basic chart, will update later
+        try{
+          this.chart = new Chart(this.chartCanvas, {
+            type: 'bar',
+            data: {labels:[], datasets:[{label:'Pengeluaran per kategori',data:[]}]},
+            options:{responsive:true,maintainAspectRatio:false}
+          });
+        }catch(e){ console.warn('Chart init failed', e) }
+      },
+
+      renderFinance(){
+        const d = STATE.data;
+        if(!d) return;
+        // balance
+        const bal = d.transactions.reduce((s,t)=> s + (t.type==='income'? Number(t.amount): -Number(t.amount)), 0);
+        this.financeSaldo.textContent = Utils.fmtCurrency(bal, d.profile.currency);
+        // table
+        const rows = d.transactions.slice().sort((a,b)=> b.date.localeCompare(a.date)).map(tx=>{
+          return `<tr data-id="${tx.id}">
+            <td>${tx.date}</td>
+            <td>${tx.type}</td>
+            <td>${tx.category}</td>
+            <td>${Utils.fmtCurrency(tx.amount, d.profile.currency)}</td>
+            <td>${tx.desc||''}</td>
+            <td><button data-act="del">Hapus</button></td>
+          </tr>`;
+        }).join('');
+        this.txTableBody.innerHTML = rows;
+
+        // table delete handler
+        this.txTableBody.querySelectorAll('button[data-act="del"]').forEach(btn=>{
+          btn.addEventListener('click', (e)=>{
+            const id = e.target.closest('tr').dataset.id;
+            STATE.data.transactions = STATE.data.transactions.filter(t=>t.id!==id);
+            Storage.saveUser(STATE.data);
+            this.renderAll();
+          });
+        });
+
+        // chart: sum expense per category
+        const expense = d.transactions.filter(t=>t.type==='expense');
+        const byCat = {};
+        expense.forEach(e=>{ byCat[e.category] = (byCat[e.category]||0) + Number(e.amount) });
+        const labels = Object.keys(byCat);
+        const data = labels.map(l=>byCat[l]);
+        if(this.chart){
+          this.chart.data.labels = labels;
+          this.chart.data.datasets[0].data = data;
+          this.chart.update();
+        }
+      },
+
+      attachFinanceHandlers(){
+        // Add tx
+        this.txAdd.addEventListener('click', ()=>{
+          const type = this.txType.value;
+          const date = this.txDate.value || new Date().toISOString().slice(0,10);
+          const amount = Number(this.txAmount.value || 0);
+          const category = this.txCategory.value;
+          const desc = this.txDesc.value;
+          if(!amount || isNaN(amount)) return UI.toast('Jumlah tidak valid');
+          const tx = {id:Utils.uid(), type, date, amount, category, desc};
+          STATE.data.transactions.push(tx);
+          Storage.saveUser(STATE.data);
+          // clear
+          this.txAmount.value=''; this.txDesc.value='';
+          this.renderAll();
+        });
+
+        this.txClear.addEventListener('click', ()=>{
+          this.txAmount.value=''; this.txDesc.value=''; this.txDate.value=''; this.txFilterDate.value='';
+        });
+
+        // filter by date (simple)
+        this.txFilterDate.addEventListener('change', ()=>{
+          const f = this.txFilterDate.value;
+          if(!f) return this.renderFinance();
+          const rows = STATE.data.transactions.filter(t=>t.date === f).map(tx=>{
+            return `<tr data-id="${tx.id}">
+              <td>${tx.date}</td>
+              <td>${tx.type}</td>
+              <td>${tx.category}</td>
+              <td>${Utils.fmtCurrency(tx.amount, STATE.data.profile.currency)}</td>
+              <td>${tx.desc||''}</td>
+              <td><button data-act="del">Hapus</button></td>
+            </tr>`;
+          }).join('');
+          this.txTableBody.innerHTML = rows;
+        });
+      },
+
+      /* ---------------------------
+         Notes & Tasks
+         --------------------------- */
+      renderNotes(){
+        const notesHtml = STATE.data.notes.slice().reverse().map(n=>{
+          return `<div class="card"><strong>${n.title}</strong><div class="small muted">${n.createdAt}</div><div style="margin-top:6px">${n.body}</div></div>`;
+        }).join('');
+        this.notesList.innerHTML = notesHtml;
+      },
+
+      renderTasks(){
+        const tasksHtml = STATE.data.tasks.map(t=>{
+          return `<div class="card" data-id="${t.id}">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div>
+                <div class="${t.done ? 'task-done' : ''}" style="font-weight:700">${t.title}</div>
+                <div class="small muted">${t.due || ''}</div>
+              </div>
+              <div style="display:flex;gap:8px">
+                <button data-act="toggle">${t.done? 'Undo' : 'Done'}</button>
+                <button data-act="del" class="ghost">Hapus</button>
+              </div>
+            </div>
+          </div>`;
+        }).join('');
+        this.taskList.innerHTML = tasksHtml;
+
+        // bind
+        this.taskList.querySelectorAll('[data-act]').forEach(btn=>{
+          btn.addEventListener('click', (e)=>{
+            const id = e.target.closest('[data-id]').dataset.id;
+            const act = e.target.dataset.act;
+            if(act === 'toggle'){
+              STATE.data.tasks = STATE.data.tasks.map(t=>{
+                if(t.id===id) t.done = !t.done;
+                return t;
+              });
+            } else if(act === 'del'){
+              STATE.data.tasks = STATE.data.tasks.filter(t=>t.id!==id);
+            }
+            Storage.saveUser(STATE.data);
+            this.renderAll();
+          });
+        });
+      },
+
+      attachNotesHandlers(){
+        this.noteAdd.addEventListener('click', ()=>{
+          const title = this.noteTitle.value.trim(); const body = this.noteBody.value.trim();
+          if(!title || !body) return UI.toast('Judul & isi wajib');
+          STATE.data.notes.push({id:Utils.uid(), title, body, createdAt: Utils.nowIso()});
+          Storage.saveUser(STATE.data);
+          this.noteTitle.value=''; this.noteBody.value='';
+          this.renderAll();
+        });
+
+        this.taskAdd.addEventListener('click', ()=>{
+          const title = this.taskTitle.value.trim(); const due = this.taskDue.value || '';
+          if(!title) return UI.toast('Judul tugas wajib');
+          STATE.data.tasks.push({id:Utils.uid(), title, due, done:false, createdAt: Utils.nowIso()});
+          Storage.saveUser(STATE.data);
+          this.taskTitle.value=''; this.taskDue.value='';
+          this.renderAll();
+        });
+      },
+
+      /* ---------------------------
+         Agenda
+         --------------------------- */
+      renderMiniCalendar(){
+        // render current month simple days grid (click to show agenda)
+        const now = new Date();
+        const year = now.getFullYear(), month = now.getMonth();
+        const first = new Date(year, month,1);
+        const startDay = first.getDay(); // 0-6 (Sun..Sat)
+        const daysInMonth = new Date(year, month+1,0).getDate();
+        const cells = [];
+        // fill leading blanks
+        for(let i=0;i<startDay;i++) cells.push('');
+        for(let d=1; d<=daysInMonth; d++) cells.push(d);
+        // generate html
+        const html = cells.map((c,i)=>{
+          if(!c) return `<div class="day"></div>`;
+          const dateStr = new Date(year, month, c).toISOString().slice(0,10);
+          const has = STATE && STATE.data && STATE.data.agendas.some(a=>a.date===dateStr);
+          const isToday = dateStr === new Date().toISOString().slice(0,10);
+          return `<div class="day ${isToday?'today':''}" data-date="${dateStr}">
+            <div style="font-weight:700">${c}</div>
+            ${has ? '<div class="small muted">•</div>' : ''}
+          </div>`;
+        }).join('');
+        this.miniCal.innerHTML = html;
+
+        // click handler
+        this.miniCal.querySelectorAll('.day[data-date]').forEach(el=>{
+          el.addEventListener('click', (e)=>{
+            const date = el.dataset.date;
+            this.agendaSelectedDate.textContent = date;
+            // list agendas for date
+            const list = STATE.data.agendas.filter(a=>a.date === date).map(a=>{
+              return `<div class="card"><div style="display:flex;justify-content:space-between">
+                <div><strong>${a.title}</strong><div class="small muted">${a.time || ''} ${a.loc? '· '+a.loc: ''}</div></div>
+                <div><button data-act="del" data-id="${a.id}">Hapus</button></div>
+              </div><div style="margin-top:6px">${a.desc||''}</div></div>`;
+            }).join('') || '<div class="small muted">Tidak ada agenda</div>';
+            this.agendaList.innerHTML = list;
+            // bind delete
+            this.agendaList.querySelectorAll('button[data-act="del"]').forEach(b=>{
+              b.addEventListener('click', (ev)=>{
+                const id = b.dataset.id;
+                STATE.data.agendas = STATE.data.agendas.filter(x=>x.id!==id);
+                Storage.saveUser(STATE.data);
+                this.renderAll();
+              });
+            });
+          });
+        });
+
+        // add agenda handler
+        this.agendaAdd.addEventListener('click', ()=>{
+          const date = this.agendaDate.value || new Date().toISOString().slice(0,10);
+          const time = this.agendaTime.value || '';
+          const title = this.agendaTitle.value.trim();
+          const loc = this.agendaLoc.value.trim();
+          if(!title) return UI.toast('Judul acara wajib');
+          STATE.data.agendas.push({id:Utils.uid(), date, time, title, desc:'', loc, createdAt:Utils.nowIso()});
+          Storage.saveUser(STATE.data);
+          this.agendaTitle.value=''; this.agendaLoc.value=''; this.agendaTime.value=''; this.agendaDate.value='';
+          this.renderAll();
+        });
+      },
+
+      /* ---------------------------
+         Profile
+         --------------------------- */
+      renderProfile(){
+        const p = STATE.data.profile;
+        this.profileImg.src = p.photo || '';
+        this.profileName.value = p.name || '';
+        this.profileAddress.value = p.address || '';
+        this.profilePhone.value = p.phone || '';
+        this.profileEmail.value = p.email || '';
+        this.profileCurrency.value = p.currency || 'IDR';
+      },
+
+      attachProfileHandlers(){
+        this.profilePhoto.addEventListener('change', async (e)=>{
+          const f = e.target.files[0];
+          if(!f) return;
+          const dataUrl = await Utils.readFileAsDataURL(f);
+          this.profileImg.src = dataUrl;
+          // store immediately in profile object copy but not saved until Save pressed
+          STATE.data.profile.photo = dataUrl;
+        });
+
+        this.profileSave.addEventListener('click', ()=>{
+          STATE.data.profile.name = this.profileName.value.trim();
+          STATE.data.profile.address = this.profileAddress.value.trim();
+          STATE.data.profile.phone = this.profilePhone.value.trim();
+          STATE.data.profile.email = this.profileEmail.value.trim();
+          STATE.data.profile.currency = this.profileCurrency.value;
+          Storage.saveUser(STATE.data);
+          UI.toast('Profil tersimpan');
+          this.renderAll();
+        });
+      },
+
+      /* ---------------------------
+         Export & Import
+         --------------------------- */
+      attachExportHandlers(){
+        // XLSX export (SheetJS)
+        this.exportXlsx.addEventListener('click', ()=>{
+          if(window.XLSX){
+            const wb = XLSX.utils.book_new();
+            // transactions
+            const tx = STATE.data.transactions.map(t=>({
+              id:t.id, type:t.type, date:t.date, amount:t.amount, category:t.category, desc:t.desc
+            }));
+            const tasks = STATE.data.tasks.map(t=>({id:t.id,title:t.title,due:t.due,done:t.done,createdAt:t.createdAt}));
+            const notes = STATE.data.notes.map(n=>({id:n.id,title:n.title,body:n.body,createdAt:n.createdAt}));
+            const agendas = STATE.data.agendas.map(a=>({id:a.id,date:a.date,time:a.time,title:a.title,loc:a.loc,createdAt:a.createdAt}));
+            const profile = [STATE.data.profile];
+            wb.SheetNames.push('transactions');
+            wb.Sheets['transactions'] = XLSX.utils.json_to_sheet(tx);
+            wb.SheetNames.push('tasks');
+            wb.Sheets['tasks'] = XLSX.utils.json_to_sheet(tasks);
+            wb.SheetNames.push('notes');
+            wb.Sheets['notes'] = XLSX.utils.json_to_sheet(notes);
+            wb.SheetNames.push('agendas');
+            wb.Sheets['agendas'] = XLSX.utils.json_to_sheet(agendas);
+            wb.SheetNames.push('profile');
+            wb.Sheets['profile'] = XLSX.utils.json_to_sheet(profile);
+            const wbout = XLSX.write(wb, {bookType:'xlsx', type:'array'});
+            Utils.download(`${STATE.data.username}_backup.xlsx`, new Blob([wbout], {type:'application/octet-stream'}));
+          } else {
+            // fallback: CSV of transactions
+            const csv = STATE.data.transactions.map(t=>[t.date,t.type,t.category,t.amount,t.desc].map(x=>`"${String(x).replace(/"/g,'""')}"`).join(',')).join('\n');
+            Utils.download(`${STATE.data.username}_transactions.csv`, new Blob([csv], {type:'text/csv'}));
+            UI.toast('SheetJS tidak tersedia — mengunduh CSV transaksi sebagai fallback');
+          }
+        });
+
+        // docx export (profile summary)
+        this.exportDocx.addEventListener('click', ()=>{
+          if(window.docx && window.docx.Document){
+            // create a simple docx
+            const {Document, Packer, Paragraph, TextRun} = docx;
+            const doc = new Document();
+            const p1 = new Paragraph({children:[new TextRun({text:`Profil: ${STATE.data.profile.name || STATE.data.username}`, bold:true, size:28})]});
+            const p2 = new Paragraph({children:[new TextRun({text:`Email: ${STATE.data.profile.email || ''}`})]});
+            const p3 = new Paragraph({children:[new TextRun({text:`Phone: ${STATE.data.profile.phone || ''}`})]});
+            doc.addSection({children:[p1,p2,p3]});
+            Packer.toBlob(doc).then(blob=>{
+              Utils.download(`${STATE.data.username}_profile.docx`, blob);
+            });
+          } else {
+            // fallback: txt summary
+            const txt = `Profil: ${STATE.data.profile.name || STATE.data.username}\nEmail: ${STATE.data.profile.email}\nPhone: ${STATE.data.profile.phone}\nSaldo: ${Utils.fmtCurrency(STATE.data.transactions.reduce((s,t)=>s+(t.type==='income'?t.amount:-t.amount),0))}\n`;
+            Utils.download(`${STATE.data.username}_profile.txt`, new Blob([txt], {type:'text/plain'}));
+            UI.toast('docx lib tidak tersedia — mengunduh TXT sebagai fallback');
+          }
+        });
+
+        // JSON export (backup)
+        this.exportJson.addEventListener('click', ()=>{
+          const copy = Object.assign({}, STATE.data);
+          // remove passHash? keep it to restore full user
+          const blob = new Blob([JSON.stringify(copy, null, 2)], {type:'application/json'});
+          Utils.download(`${STATE.data.username}_backup.json`, blob);
+        });
+      },
+
+      /* ---------------------------
+         Initialize event handlers & defaults
+         --------------------------- */
+      boot(){
+        if(!STATE.data) return;
+        // show nav
+        UI.renderNav(true);
+        // ensure date inputs default
+        this.txDate.value = new Date().toISOString().slice(0,10);
+        this.agendaDate.value = new Date().toISOString().slice(0,10);
+        // attach handlers
+        this.attachFinanceHandlers();
+        this.attachNotesHandlers();
+        this.attachProfileHandlers();
+        this.attachExportHandlers();
+      }
+    };
+
+    // Start app
+    document.addEventListener('DOMContentLoaded', ()=>{
+      App.init();
+
+      // After possible auto-login, bind dynamic boot if we have a user
+      // Wait short ms to allow demo user creation if first-time
+      setTimeout(()=>{
+        const curr = Auth.getCurrentUser();
+        if(curr){
+          STATE.currentUser = curr.username;
+          STATE.data = Storage.loadUser(curr.username);
+          App.boot();
+          App.renderAll();
+        }
+      },300);
+
+      // Also listen to storage changes (in case multiple tabs)
+      window.addEventListener('storage', (e)=>{
+        // if user data changed, refresh
+        const key = e.key;
+        if(key && key.startsWith('pm_user_') && STATE.currentUser && key === Keys.userKey(STATE.currentUser)){
+          STATE.data = Storage.loadUser(STATE.currentUser);
+          App.renderAll();
+        }
+      });
+
+      // show nav icons
+      feather.replace();
+    });
+
+  })();
+  </script>
+</body>
+</html>
